@@ -4,7 +4,7 @@ Course project for "Artificial Intelligence of Things" (AIoT): controlling devic
 The user wears a wristband (ESP32 + MPU6050), performs a gesture, and a device responds (play/pause, seek, volume, next video).
 The presentation slides are the source of the requirements; they go in `docs/` once added.
 
-> Status: architecture agreed, **no code yet**. The directories below are the plan and are created as work progresses.
+> Status: skeleton only. `band/classifier.h` is a stub (always `idle`) until the Edge Impulse model is exported; `hub/drivers/` and `ml/` are empty.
 > Documentation is in English. Team communication may be in Vietnamese.
 
 ## Overall flow
@@ -23,7 +23,7 @@ Principle: the band only knows **gestures**; devices only know **standard comman
 |---|---|---|
 | `libs/` | Shared. `libs/protocol.json` is the **single source of truth** for gesture labels, standard commands, MQTT topics, and message schemas | everywhere (read-only) |
 | `band/` | ESP32 firmware (PlatformIO, C++) | wristband |
-| `hub/` | Node-RED flows (`flows.json`), device registry (`devices.json`), `drivers/` for devices that cannot run code | Raspberry Pi |
+| `hub/` | Node-RED flows (`flows.json`), gesture→command table (`mapping.json`), `drivers/` for devices that cannot run code, `tools/fake_band.py` | Raspberry Pi |
 | `edge/` | Generic agent for output devices that can run code (`agent.py`, `plugins/`, e.g. `media_keys` for laptops) | laptop, other machines |
 | `ml/` | Data collection, baselines (threshold rules, Random Forest), evaluation (confusion matrix, unseen users) | PC, **not on the Pi** |
 | `docs/` | Documentation, slides | - |
@@ -33,7 +33,7 @@ Principle: the band only knows **gestures**; devices only know **standard comman
 - **Gestures** (8 classes, also the 8 model labels):
   `shake, wave2, flick_left, flick_right, flick_up, flick_down, circle, idle`
 - **Standard commands:** `play_pause, seek_fwd, seek_back, vol_up, vol_down, next`
-- **Gesture -> command mapping** lives in the hub, not in the firmware:
+- **Gesture -> command mapping** lives in the hub (`hub/mapping.json`), not in the firmware:
   `wave2 -> play_pause`, `flick_right/left -> seek_fwd/back`, `flick_up/down -> vol_up/down`, `circle -> next`.
   `shake` only toggles the locked/listening state on the band and never reaches the hub. `idle` is never sent.
 - **MQTT topics:**
@@ -56,7 +56,7 @@ To change a label, command, or topic, edit `libs/protocol.json` first, then upda
 ## hub (Raspberry Pi: 16 GB microSD, 4 GB RAM)
 
 - Mosquitto is the MQTT broker; Node-RED (already installed) is the router. Do not write a separate Python service for the hub if Node-RED can do the job.
-- **Device registry:** listens to `hello`/`status` and stores them in `devices.json`; adding a device needs no flow changes.
+- **Device registry:** listens to `hello`/`status` and keeps them in Node-RED global context (`devices`, `active`); adding a device needs no flow changes. The first device to come online becomes `active`.
 - **Target device:** an `active` field, chosen manually on the Node-RED Dashboard (choosing by gesture comes later).
 - **Capability filter:** only send commands listed in the device's `caps`; unsupported commands are dropped and logged.
 - **Two kinds of device, one registration format:**
