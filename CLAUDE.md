@@ -1,80 +1,80 @@
 # ez-band
 
-Đồ án môn "Trí tuệ nhân tạo trên vạn vật" (AIoT): điều khiển thiết bị bằng cử chỉ cổ tay.
-Người dùng đeo vòng tay (ESP32 + MPU6050), làm cử chỉ, thiết bị phản hồi (phát/dừng, tua, âm lượng, chuyển video).
-Slide trình bày là nguồn mô tả yêu cầu; file nằm trong `docs/` khi được thêm vào.
+Course project for "Artificial Intelligence of Things" (AIoT): controlling devices with wrist gestures.
+The user wears a wristband (ESP32 + MPU6050), performs a gesture, and a device responds (play/pause, seek, volume, next video).
+The presentation slides are the source of the requirements; they go in `docs/` once added.
 
-> Trạng thái: mới chốt kiến trúc, **chưa có code**. Các thư mục dưới đây là kế hoạch, tạo dần khi làm.
-> Ngôn ngữ trao đổi và tài liệu: tiếng Việt. Tên file, topic, nhãn trong code: tiếng Anh.
+> Status: architecture agreed, **no code yet**. The directories below are the plan and are created as work progresses.
+> Documentation is in English. Team communication may be in Vietnamese.
 
-## Luồng tổng thể
+## Overall flow
 
 ```
-band (ESP32+MPU6050) --WiFi/MQTT--> hub (Raspberry Pi) --MQTT/BT/IR--> thiết bị đầu ra
-  nhận diện cử chỉ tại chỗ           Mosquitto + Node-RED               laptop, điện thoại, TV...
-  chỉ gửi tên cử chỉ                 quản lý thiết bị, định tuyến       nhận lệnh chuẩn
+band (ESP32+MPU6050) --WiFi/MQTT--> hub (Raspberry Pi) --MQTT/BT/IR--> output devices
+  recognizes gestures on-device      Mosquitto + Node-RED                laptop, phone, TV...
+  sends only the gesture name        device registry, routing            receive standard commands
 ```
 
-Nguyên tắc: vòng tay chỉ biết **cử chỉ**; thiết bị chỉ biết **lệnh chuẩn**; hub là nơi duy nhất biết ánh xạ giữa hai thứ đó và biết thiết bị nào đang có mặt. Thêm thiết bị mới không được phải sửa `band/`.
+Principle: the band only knows **gestures**; devices only know **standard commands**; the hub is the only place that knows the mapping between the two and which devices are present. Adding a new device must never require changes to `band/`.
 
-## Cấu trúc thư mục
+## Directory layout
 
-| Thư mục | Vai trò | Chạy ở đâu |
+| Directory | Role | Runs on |
 |---|---|---|
-| `libs/` | Dùng chung. `libs/protocol.json` là **nguồn duy nhất** cho nhãn cử chỉ, lệnh chuẩn, topic MQTT, schema tin nhắn | mọi nơi (đọc) |
-| `band/` | Firmware ESP32 (PlatformIO, C++) | vòng tay |
-| `hub/` | Flow Node-RED (`flows.json`), sổ thiết bị (`devices.json`), `drivers/` cho thiết bị không chạy được code | Raspberry Pi |
-| `edge/` | Agent chung cho thiết bị đầu ra chạy được code (`agent.py`, `plugins/`, ví dụ `media_keys` cho laptop) | laptop, máy khác |
-| `ml/` | Thu dữ liệu, baseline (luật ngưỡng, Random Forest), đánh giá (confusion matrix, người ngoài tập train) | PC, **không lên Pi** |
-| `docs/` | Tài liệu, slide | - |
+| `libs/` | Shared. `libs/protocol.json` is the **single source of truth** for gesture labels, standard commands, MQTT topics, and message schemas | everywhere (read-only) |
+| `band/` | ESP32 firmware (PlatformIO, C++) | wristband |
+| `hub/` | Node-RED flows (`flows.json`), device registry (`devices.json`), `drivers/` for devices that cannot run code | Raspberry Pi |
+| `edge/` | Generic agent for output devices that can run code (`agent.py`, `plugins/`, e.g. `media_keys` for laptops) | laptop, other machines |
+| `ml/` | Data collection, baselines (threshold rules, Random Forest), evaluation (confusion matrix, unseen users) | PC, **not on the Pi** |
+| `docs/` | Documentation, slides | - |
 
-## Hợp đồng (`libs/protocol.json`)
+## Contract (`libs/protocol.json`)
 
-- **Cử chỉ** (8 lớp, cũng là 8 nhãn của model):
+- **Gestures** (8 classes, also the 8 model labels):
   `shake, wave2, flick_left, flick_right, flick_up, flick_down, circle, idle`
-- **Lệnh chuẩn:** `play_pause, seek_fwd, seek_back, vol_up, vol_down, next`
-- **Ánh xạ cử chỉ -> lệnh** nằm ở hub, không nằm trong firmware:
+- **Standard commands:** `play_pause, seek_fwd, seek_back, vol_up, vol_down, next`
+- **Gesture -> command mapping** lives in the hub, not in the firmware:
   `wave2 -> play_pause`, `flick_right/left -> seek_fwd/back`, `flick_up/down -> vol_up/down`, `circle -> next`.
-  `shake` chỉ đổi trạng thái khóa/nghe trên vòng, không đi tới hub. `idle` không bao giờ gửi.
-- **Topic MQTT:**
-  - `ezband/cmd`: vòng -> hub. Payload `{"gesture","conf","ts"}`.
-  - `ezband/state`: vòng báo `LOCKED` / `LISTENING`.
-  - `ezband/dev/<id>/hello` (retained): thiết bị đăng ký `{"id","type","name","caps":[lệnh chuẩn...]}`.
-  - `ezband/dev/<id>/status`: `online`/`offline`; thiết bị đặt `offline` làm Last Will.
-  - `ezband/dev/<id>/cmd`: hub -> thiết bị, một lệnh chuẩn.
+  `shake` only toggles the locked/listening state on the band and never reaches the hub. `idle` is never sent.
+- **MQTT topics:**
+  - `ezband/cmd`: band -> hub. Payload `{"gesture","conf","ts"}`.
+  - `ezband/state`: the band reports `LOCKED` / `LISTENING`.
+  - `ezband/dev/<id>/hello` (retained): a device registers itself with `{"id","type","name","caps":[standard commands...]}`.
+  - `ezband/dev/<id>/status`: `online`/`offline`; the device sets `offline` as its Last Will.
+  - `ezband/dev/<id>/cmd`: hub -> device, one standard command.
 
-Đổi nhãn, lệnh hay topic thì sửa `libs/protocol.json` trước, rồi cập nhật các phần đọc nó.
+To change a label, command, or topic, edit `libs/protocol.json` first, then update the parts that read it.
 
 ## band (firmware)
 
-- MPU6050 qua I2C: gia tốc 3 trục + tốc độ xoay 3 trục = 6 kênh, 100 Hz.
-- Cửa sổ trượt 1,5 s, cứ 0,2 s chạy suy luận một lần (1D-CNN nhỏ, train bằng Edge Impulse, xuất thành thư viện chạy trên ESP32).
-- Chỉ gửi khi độ tin cậy **> 0,85**; sau khi gửi xóa bộ đệm để một động tác không bị tính hai lần.
-- Máy trạng thái chạy **trên vòng**: `LOCKED` (bỏ qua mọi cử chỉ, chỉ chờ `shake`) <-> `LISTENING`. Tự khóa sau **7 giây** không có lệnh (giá trị ban đầu, sẽ chỉnh khi thử thực tế). Rung hoặc LED báo trạng thái.
-- Không gửi dữ liệu thô qua mạng (tiết kiệm pin, giảm độ trễ).
+- MPU6050 over I2C: 3-axis acceleration + 3-axis angular rate = 6 channels, 100 Hz.
+- Sliding window of 1.5 s, inference every 0.2 s (small 1D-CNN trained with Edge Impulse, exported as a library that runs on the ESP32).
+- Send only when confidence is **> 0.85**; clear the buffer after sending so one motion is not counted twice.
+- The state machine runs **on the band**: `LOCKED` (ignore all gestures, wait for `shake`) <-> `LISTENING`. Auto-lock after **7 seconds** without a command (initial value, to be tuned in real tests). Vibration or LED shows the state.
+- Raw data is never sent over the network (saves battery, lowers latency).
 
-## hub (Raspberry Pi: 16GB microSD, 4GB RAM)
+## hub (Raspberry Pi: 16 GB microSD, 4 GB RAM)
 
-- Mosquitto làm MQTT broker; Node-RED (đã cài sẵn) làm bộ định tuyến. Không viết dịch vụ Python riêng cho hub nếu Node-RED làm được.
-- **Sổ thiết bị:** nghe `hello`/`status`, lưu `devices.json`; thêm thiết bị không cần sửa flow.
-- **Thiết bị đích:** trường `active`, chọn tay trên Dashboard Node-RED (cách chọn bằng cử chỉ để sau).
-- **Lọc theo khả năng:** chỉ gửi lệnh có trong `caps` của thiết bị; lệnh không hỗ trợ thì bỏ qua và ghi log.
-- **Hai loại thiết bị, một định dạng đăng ký:**
-  - thiết bị chạy được code (laptop...): `edge/agent.py` tự đăng ký;
-  - thiết bị không chạy được code: `hub/drivers/` đăng ký thay (điện thoại qua Bluetooth HID, TV qua hồng ngoại hoặc HDMI-CEC). Phần TV chưa kiểm chứng, phụ thuộc hãng TV.
-- Tài nguyên Pi hạn chế: không train model, không lưu dữ liệu thô trên Pi, ưu tiên thư viện nhẹ.
+- Mosquitto is the MQTT broker; Node-RED (already installed) is the router. Do not write a separate Python service for the hub if Node-RED can do the job.
+- **Device registry:** listens to `hello`/`status` and stores them in `devices.json`; adding a device needs no flow changes.
+- **Target device:** an `active` field, chosen manually on the Node-RED Dashboard (choosing by gesture comes later).
+- **Capability filter:** only send commands listed in the device's `caps`; unsupported commands are dropped and logged.
+- **Two kinds of device, one registration format:**
+  - devices that can run code (laptop...): `edge/agent.py` registers itself;
+  - devices that cannot run code: `hub/drivers/` registers on their behalf (phone via Bluetooth HID, TV via infrared or HDMI-CEC). The TV part is unverified and depends on the TV brand.
+- Limited Pi resources: no model training, no raw data stored on the Pi, prefer lightweight libraries.
 
 ## ml
 
-- Dữ liệu tự thu theo người và theo lớp; lớp `idle` gồm gõ phím, cầm ly, gãi đầu...
-- So sánh CNN với luật ngưỡng và Random Forest để chứng minh CNN đáng dùng.
-- Chỉ số cần đo: độ chính xác, độ trễ, số lần kích hoạt nhầm, và kết quả với người không có trong dữ liệu train.
-- Cặp `wave2` và `flick_*` dễ lẫn: kiểm tra bằng confusion matrix, đổi cử chỉ nếu lẫn nhiều.
-- Dữ liệu thô không commit vào git (để ngoài repo hoặc git-lfs).
+- Data is collected per person and per class; the `idle` class covers typing, holding a cup, scratching the head, etc.
+- Compare the CNN with threshold rules and Random Forest to show the CNN is worth using.
+- Metrics to measure: accuracy, latency, number of false triggers, and results on people not in the training data.
+- `wave2` and `flick_*` are easily confused: check with a confusion matrix and change the gesture if they mix too often.
+- Raw data is not committed to git (keep it outside the repo or use git-lfs).
 
-## Quy ước làm việc
+## Working conventions
 
-- Phân công dự kiến: Vinh làm `band/` + `ml/`; Trung làm `hub/` + `edge/`. Hai bên chỉ gặp nhau ở `libs/protocol.json`.
-- Có thể test `hub/` và `edge/` không cần phần cứng bằng một script giả lập vòng tay publish `ezband/cmd`.
-- Giữ repo nhỏ: không commit file nhị phân lớn, dữ liệu thô, hay build output.
-- Chưa tạo thư mục hoặc file nào ngoài những gì đang cần; cập nhật bảng "Cấu trúc thư mục" khi thực tế khác kế hoạch.
+- Planned split: Vinh works on `band/` + `ml/`; Trung works on `hub/` + `edge/`. The two sides meet only at `libs/protocol.json`.
+- `hub/` and `edge/` can be tested without hardware using a script that fakes the band and publishes to `ezband/cmd`.
+- Keep the repo small: no large binaries, raw data, or build output.
+- Do not create directories or files beyond what is needed now; update the "Directory layout" table when reality differs from the plan.
