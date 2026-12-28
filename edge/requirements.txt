@@ -1,0 +1,2 @@
+paho-mqtt>=2.0
+pynput>=1.7   # only for the media_keys plugin

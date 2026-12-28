@@ -1,0 +1,176 @@
+[
+  {
+    "id": "ezband_tab",
+    "type": "tab",
+    "label": "ez-band hub",
+    "disabled": false,
+    "info": "Routes band gestures to the active device and keeps the device registry."
+  },
+  {
+    "id": "broker",
+    "type": "mqtt-broker",
+    "name": "local",
+    "broker": "localhost",
+    "port": "1883",
+    "clientid": "ezband-hub",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true
+  },
+  {
+    "id": "init",
+    "type": "inject",
+    "z": "ezband_tab",
+    "name": "load mapping",
+    "props": [],
+    "repeat": "",
+    "once": true,
+    "onceDelay": "1",
+    "x": 130,
+    "y": 60,
+    "wires": [
+      [
+        "readmap"
+      ]
+    ]
+  },
+  {
+    "id": "readmap",
+    "type": "file in",
+    "z": "ezband_tab",
+    "name": "mapping.json",
+    "filename": "${EZBAND_HUB_DIR}/mapping.json",
+    "filenameType": "str",
+    "format": "utf8",
+    "chunk": false,
+    "sendError": false,
+    "encoding": "none",
+    "allProps": false,
+    "x": 300,
+    "y": 60,
+    "wires": [
+      [
+        "parsemap"
+      ]
+    ]
+  },
+  {
+    "id": "parsemap",
+    "type": "json",
+    "z": "ezband_tab",
+    "name": "",
+    "property": "payload",
+    "action": "",
+    "pretty": false,
+    "x": 450,
+    "y": 60,
+    "wires": [
+      [
+        "setmap"
+      ]
+    ]
+  },
+  {
+    "id": "setmap",
+    "type": "function",
+    "z": "ezband_tab",
+    "name": "store mapping",
+    "func": "flow.set('mapping', msg.payload);\nnode.status({text: Object.keys(msg.payload).length + ' gestures'});\nreturn null;",
+    "outputs": 0,
+    "x": 600,
+    "y": 60,
+    "wires": []
+  },
+  {
+    "id": "cmdin",
+    "type": "mqtt in",
+    "z": "ezband_tab",
+    "name": "ezband/cmd",
+    "topic": "ezband/cmd",
+    "qos": "0",
+    "datatype": "json",
+    "broker": "broker",
+    "x": 130,
+    "y": 140,
+    "wires": [
+      [
+        "route"
+      ]
+    ]
+  },
+  {
+    "id": "route",
+    "type": "function",
+    "z": "ezband_tab",
+    "name": "map + filter + route",
+    "func": "const g = msg.payload && msg.payload.gesture;\nconst cmd = (flow.get('mapping') || {})[g];\nif (!cmd) return null;\nconst active = global.get('active');\nif (!active) { node.warn('no active device'); return null; }\nconst dev = (global.get('devices') || {})[active];\nif (!dev || dev.status !== 'online') { node.warn('active device offline: ' + active); return null; }\nif (!(dev.caps || []).includes(cmd)) { node.warn(active + ' does not support ' + cmd); return null; }\nreturn { topic: 'ezband/dev/' + active + '/cmd', payload: cmd };",
+    "outputs": 1,
+    "x": 330,
+    "y": 140,
+    "wires": [
+      [
+        "devout"
+      ]
+    ]
+  },
+  {
+    "id": "devout",
+    "type": "mqtt out",
+    "z": "ezband_tab",
+    "name": "to device",
+    "topic": "",
+    "qos": "0",
+    "retain": "false",
+    "broker": "broker",
+    "x": 540,
+    "y": 140,
+    "wires": []
+  },
+  {
+    "id": "helloin",
+    "type": "mqtt in",
+    "z": "ezband_tab",
+    "name": "device hello",
+    "topic": "ezband/dev/+/hello",
+    "qos": "1",
+    "datatype": "auto-detect",
+    "broker": "broker",
+    "x": 130,
+    "y": 220,
+    "wires": [
+      [
+        "registry"
+      ]
+    ]
+  },
+  {
+    "id": "statusin",
+    "type": "mqtt in",
+    "z": "ezband_tab",
+    "name": "device status",
+    "topic": "ezband/dev/+/status",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "broker",
+    "x": 130,
+    "y": 280,
+    "wires": [
+      [
+        "registry"
+      ]
+    ]
+  },
+  {
+    "id": "registry",
+    "type": "function",
+    "z": "ezband_tab",
+    "name": "device registry",
+    "func": "const p = msg.topic.split('/');\nconst id = p[2], kind = p[3];\nconst devices = global.get('devices') || {};\nconst d = devices[id] || { id: id };\nif (kind === 'hello') {\n  if (!msg.payload || typeof msg.payload !== 'object') return null;\n  Object.assign(d, msg.payload, { id: id });\n  if (!d.status) d.status = 'online';\n} else if (kind === 'status') {\n  d.status = String(msg.payload);\n}\ndevices[id] = d;\nglobal.set('devices', devices);\nif (!global.get('active') && d.status === 'online') global.set('active', id);\nreturn null;",
+    "outputs": 0,
+    "x": 330,
+    "y": 250,
+    "wires": []
+  }
+]

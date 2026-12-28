@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "gestures": ["shake", "wave2", "flick_left", "flick_right", "flick_up", "flick_down", "circle", "idle"],
+  "commands": ["play_pause", "seek_fwd", "seek_back", "vol_up", "vol_down", "next"],
+  "topics": {
+    "cmd": "ezband/cmd",
+    "state": "ezband/state",
+    "device_hello": "ezband/dev/{id}/hello",
+    "device_status": "ezband/dev/{id}/status",
+    "device_cmd": "ezband/dev/{id}/cmd"
+  },
+  "messages": {
+    "cmd": {
+      "gesture": "string, one of gestures; never shake or idle",
+      "conf": "number in 0..1",
+      "ts": "integer, milliseconds since band boot"
+    },
+    "state": "LOCKED | LISTENING (retained)",
+    "device_hello": {
+      "id": "string, unique, matches the topic",
+      "type": "string, e.g. laptop | phone | tv",
+      "name": "string, human readable",
+      "caps": "array of commands the device supports"
+    },
+    "device_status": "online | offline (offline is the Last Will)",
+    "device_cmd": "string, one of commands"
+  }
+}

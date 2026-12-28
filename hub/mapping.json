@@ -1,0 +1,8 @@
+{
+  "wave2": "play_pause",
+  "flick_right": "seek_fwd",
+  "flick_left": "seek_back",
+  "flick_up": "vol_up",
+  "flick_down": "vol_down",
+  "circle": "next"
+}

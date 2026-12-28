@@ -1,0 +1,13 @@
+# build / tooling
+.pio/
+.vscode/
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+
+# secrets and local config
+band/src/secrets.h
+
+# raw ML data stays out of git
+ml/data/
